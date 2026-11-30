@@ -27,10 +27,10 @@ port and volume layout are preserved. **Platform: Linux amd64.**
 
 ## Schedule, versions, and status
 
-- A single [systemd user timer](ops/systemd/) dispatches the GitHub Actions workflow
-  every hour at **:47 UTC**. It replaces GitHub's best-effort cron, which was missing
-  hourly runs. Builds still run on GitHub-hosted runners, never on the timer host.
-  Builder changes and manual dispatches from Actions also trigger the workflow.
+- GitHub Actions checks at **:23 and :53 UTC** to give each hour two chances to run,
+  with no external scheduler. GitHub cron is best-effort: delays or dropped ticks
+  are still possible, and GitHub may disable the schedule after 60 inactive days.
+  Builder changes and manual dispatches from Actions also trigger a check.
 - Checks upstream each run; builds only when the exact upstream commit differs from
   the last successfully published snapshot. No change is a green successful check:
   Docker builds, signing and release publication are skipped without changing `latest`.
@@ -56,23 +56,6 @@ port and volume layout are preserved. **Platform: Linux amd64.**
 - **Latest build attempt** badge is green/red for the latest workflow result.
   **Published snapshot** separately identifies the most recent successful release.
   Green is build/publish success, **not** a claim that upstream's entire test suite passes.
-
-### Timer host setup
-
-Run this on one always-on host as a user whose GitHub CLI is already authenticated
-and can dispatch this repository's workflows (fine-grained permission: **Actions: write**).
-The units expect `gh` at `/usr/bin/gh` and a user manager that starts without login.
-
-```sh
-install -Dm644 ops/systemd/omniroute-hourly-dispatch.service ~/.config/systemd/user/omniroute-hourly-dispatch.service
-install -Dm644 ops/systemd/omniroute-hourly-dispatch.timer ~/.config/systemd/user/omniroute-hourly-dispatch.timer
-systemctl --user daemon-reload
-systemctl --user enable --now omniroute-hourly-dispatch.timer
-systemctl --user list-timers omniroute-hourly-dispatch.timer
-```
-
-The dispatcher logs the GitHub run URL to the journal and retries failed dispatches
-up to twice. The GitHub workflow serializes runs and skips building unchanged source.
 
 ## Same build path, without release gating
 

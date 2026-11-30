@@ -1,7 +1,9 @@
 name: Hourly upstream Docker build
 
 on:
-  # The hourly dispatch timer is in ops/systemd; GitHub cron dropped runs.
+  schedule:
+    # Two off-peak checks per hour reduce the impact of dropped GitHub ticks.
+    - cron: '23,53 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
