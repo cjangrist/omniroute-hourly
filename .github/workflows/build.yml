@@ -1,8 +1,7 @@
 name: Hourly upstream Docker build
 
 on:
-  schedule:
-    - cron: '17 * * * *'
+  # The hourly dispatch timer is in ops/systemd; GitHub cron dropped runs.
   workflow_dispatch:
   push:
     branches: [main]

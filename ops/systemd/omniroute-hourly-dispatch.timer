@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for a new OmniRoute commit every hour
+
+[Timer]
+OnCalendar=*-*-* *:47:00 UTC
+AccuracySec=1s
+Persistent=yes
+
+[Install]
+WantedBy=timers.target
