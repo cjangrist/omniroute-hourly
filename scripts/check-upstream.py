@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Skip only when the current source already has a successfully completed release."""
+"""Skip only when GHCR latest is the successfully published upstream snapshot."""
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
+import urllib.error
+import urllib.parse
 import urllib.request
 
 
@@ -11,7 +14,39 @@ def api(path):
     return json.loads(subprocess.check_output(['gh', 'api', path], text=True))
 
 
-def should_build(sha, releases, read_metadata, read_run):
+DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
+
+
+def latest_digest(image):
+    if not image.startswith('ghcr.io/'):
+        raise ValueError('Only GHCR is supported')
+    package = image.removeprefix('ghcr.io/')
+    query = urllib.parse.urlencode({'service': 'ghcr.io', 'scope': f'repository:{package}:pull'})
+    with urllib.request.urlopen('https://ghcr.io/token?' + query, timeout=15) as response:
+        token = json.load(response)['token']
+    request = urllib.request.Request(
+        f'https://ghcr.io/v2/{package}/manifests/latest', method='HEAD',
+        headers={'Authorization': 'Bearer ' + token,
+                 'Accept': ', '.join([
+                     'application/vnd.oci.image.manifest.v1+json',
+                     'application/vnd.oci.image.index.v1+json',
+                     'application/vnd.docker.distribution.manifest.v2+json',
+                     'application/vnd.docker.distribution.manifest.list.v2+json',
+                 ])})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            digest = response.headers.get('Docker-Content-Digest', '')
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            error.close()
+            return None
+        raise
+    if not DIGEST.fullmatch(digest):
+        raise ValueError('GHCR did not return a valid latest digest')
+    return digest
+
+
+def should_build(sha, releases, read_metadata, read_run, read_latest_digest):
     published = [r for r in releases if not r['draft'] and not r['prerelease']
                  and r.get('immutable')]
     if not published:
@@ -24,7 +59,13 @@ def should_build(sha, releases, read_metadata, read_run):
     # A release can exist before latest promotion fails. Never treat that as success.
     run_id = metadata['workflow_run'].rsplit('/', 1)[1]
     run = read_run(run_id)
-    return not (run['status'] == 'completed' and run['conclusion'] == 'success')
+    if run['status'] != 'completed' or run['conclusion'] != 'success':
+        return True
+    # Even a successful historic run cannot prove what the mutable tag serves now.
+    digest = metadata['digest']
+    if not DIGEST.fullmatch(digest):
+        raise ValueError('Release metadata does not contain a valid image digest')
+    return read_latest_digest() != digest
 
 
 def main():
@@ -38,11 +79,14 @@ def main():
         with urllib.request.urlopen(asset['browser_download_url'], timeout=30) as response:
             return json.load(response)
     build = should_build(values['sha'], releases, metadata,
-                         lambda run: api(f'repos/{repo}/actions/runs/{run}'))
+                         lambda run: api(f'repos/{repo}/actions/runs/{run}'),
+                         lambda: latest_digest(values['image']))
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
         output.write(f'build={str(build).lower()}\n')
-    message = ('New or not-yet-successful upstream commit: build required.' if build else
-               'No upstream change since the last successful publication; skipped successfully.')
+    message = ('Upstream commit is not the verified GHCR latest image; build required.' if build else
+               'Upstream commit already matches the verified GHCR latest image; skipped successfully.')
+    if cron := os.environ.get('SCHEDULE_CRON'):
+        print(f'GitHub cron: {cron}')
     print(message)
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:

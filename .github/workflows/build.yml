@@ -2,8 +2,11 @@ name: Hourly upstream Docker build
 
 on:
   schedule:
-    # Two off-peak checks per hour reduce the impact of dropped GitHub ticks.
-    - cron: '23,53 * * * *'
+    # Redundant off-peak GitHub cron checks; only a missing snapshot builds.
+    - cron: '7 * * * *'
+    - cron: '22 * * * *'
+    - cron: '37 * * * *'
+    - cron: '52 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -23,6 +26,9 @@ jobs:
     name: Check for a new upstream commit
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     outputs:
       build: ${{ steps.decision.outputs.build }}
       version: ${{ steps.upstream.outputs.version }}
@@ -45,11 +51,12 @@ jobs:
         run: |
           GITHUB_OUTPUT="$RUNNER_TEMP/resolved-output" python3 scripts/resolve-upstream.py
           cat "$RUNNER_TEMP/resolved-output" >> "$GITHUB_OUTPUT"
-      - name: Compare with last successful publication
+      - name: Compare upstream against the verified GHCR latest image
         id: decision
         env:
           GH_TOKEN: ${{ github.token }}
           RESOLVED_OUTPUT: ${{ runner.temp }}/resolved-output
+          SCHEDULE_CRON: ${{ github.event.schedule }}
         run: python3 scripts/check-upstream.py
 
   build:

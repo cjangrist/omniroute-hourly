@@ -27,15 +27,15 @@ port and volume layout are preserved. **Platform: Linux amd64.**
 
 ## Schedule, versions, and status
 
-- GitHub Actions checks at **:23 and :53 UTC** to give each hour two chances to run,
-  with no external scheduler. GitHub cron is best-effort: delays or dropped ticks
-  are still possible, and GitHub may disable the schedule after 60 inactive days.
+- GitHub Actions checks at **:07, :22, :37 and :52 UTC** to give each hour four
+  chances to run, with no external scheduler. [GitHub cron is best-effort](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule):
+  ticks can be delayed or dropped, and schedules may be disabled after 60 inactive days.
   Builder changes and manual dispatches from Actions also trigger a check.
-- Checks upstream each run; builds only when the exact upstream commit differs from
-  the last successfully published snapshot. No change is a green successful check:
-  Docker builds, signing and release publication are skipped without changing `latest`.
-  Failed/incomplete publications are retried on the next check. Builder changes
-  and manual runs use the same new-source rule, not a forced rebuild.
+- Skips building only if the exact upstream commit has a successful immutable release
+  and GHCR `:latest` still matches that release’s image digest. A missing or mismatched
+  image or an incomplete publication is retried on the next check. Registry/API errors
+  fail the check rather than being treated as no change. Builder changes and manual
+  runs use the same gate, not a forced rebuild.
 - Uses the upstream `package.json` version, a **10-digit Unix build timestamp**
   (UTC seconds since the epoch), then a **12-character upstream commit hash**:
   image `3.8.52-1792155103-0123456789ab`, release
