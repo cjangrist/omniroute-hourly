@@ -300,11 +300,7 @@ jobs:
             sleep 5
           done
       - name: Promote verified release to latest
-        run: |
-          set -euo pipefail
-          docker buildx imagetools create --prefer-index=false -t "$IMAGE:latest" "$IMAGE@$IMAGE_DIGEST"
-          latest=$(docker buildx imagetools inspect "$IMAGE:latest" --format '{{json .Manifest}}' | jq -er .digest)
-          test "$latest" = "$IMAGE_DIGEST"
+        run: python3 scripts/promote-latest.py
       - name: Verified supply-chain summary
         run: |
           {
