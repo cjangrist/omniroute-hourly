@@ -1,0 +1,9 @@
+[Unit]
+Description=Check twice an hour whether the OmniRoute build needs a backup dispatch
+
+[Timer]
+OnCalendar=*-*-* *:14,44:00 UTC
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

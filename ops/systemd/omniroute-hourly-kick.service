@@ -1,0 +1,15 @@
+[Unit]
+Description=Backup-dispatch the OmniRoute build when GitHub cron goes quiet
+StartLimitIntervalSec=2h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+Environment=GH_PROMPT_DISABLED=1
+Environment=OMNIROUTE_QUIET_HOURS=2.5
+UnsetEnvironment=GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
+ExecStart=/usr/bin/python3 %h/dev/omniroute-hourly/scripts/kick.py
+NoNewPrivileges=yes
+TimeoutStartSec=120s
+Restart=on-failure
+RestartSec=10min

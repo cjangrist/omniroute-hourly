@@ -28,9 +28,21 @@ port and volume layout are preserved. **Platform: Linux amd64.**
 ## Schedule, versions, and status
 
 - GitHub Actions checks at **:07, :22, :37 and :52 UTC** to give each hour four
-  chances to run, with no external scheduler. [GitHub cron is best-effort](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule):
+  chances to run. [GitHub cron is best-effort](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule):
   ticks can be delayed or dropped, and schedules may be disabled after 60 inactive days.
   Builder changes and manual dispatches from Actions also trigger a check.
+- **Backup kicker (not the scheduler):** one always-on host runs a systemd timer
+  ([ops/systemd](ops/systemd)) twice an hour at **:14 and :44 UTC** that dispatches
+  the workflow only when GitHub cron has gone quiet — no workflow run in the last
+  2.5 hours **and** the same release/digest gate as a scheduled check says a build
+  is required (or the latest run failed, or the gate itself errored). A healthy
+  recent run keeps the kicker silent, so GitHub cron stays primary; a redundant
+  dispatch skips itself in-workflow rather than forcing a rebuild. Builds always
+  run on GitHub-hosted runners. Setup: install both units into
+  `~/.config/systemd/user/` on a host with an authenticated `gh` that can dispatch
+  this repository (fine-grained **Actions: write**, or `workflow` scope on a
+  classic token), enable linger, then `systemctl --user daemon-reload &&
+  systemctl --user enable --now omniroute-hourly-kick.timer`.
 - Skips building only if the exact upstream commit has a successful immutable release
   and GHCR `:latest` still matches that release’s image digest. A missing or mismatched
   image or an incomplete publication is retried on the next check. Registry/API errors
