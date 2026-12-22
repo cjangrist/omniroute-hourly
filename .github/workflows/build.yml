@@ -225,9 +225,7 @@ jobs:
           sha256sum --check image.tar.sha256
           docker load -i image.tar
           test "$(docker image inspect "$IMAGE:$VERSION" --format '{{.Id}}')" = "$(cat evidence/image-config-digest.txt)"
-          # Distinguish a missing tag from network/auth failure using the registry API.
-          python3 scripts/require-new-tag.py
-          docker push "$IMAGE:$VERSION"
+          python3 scripts/push-version.py
           digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -er .digest)
           echo "IMAGE_DIGEST=$digest" >> "$GITHUB_ENV"
       - name: Prepare source provenance and release evidence
