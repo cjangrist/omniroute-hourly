@@ -107,6 +107,65 @@ class PublicationTests(unittest.TestCase):
                 self.assertFalse(any("/releases/tags/" in str(c.args) for c in gh.call_args_list))
                 self.assertFalse(any("--clobber" in c.args for c in gh.call_args_list))
 
+    def run_publication(self, collection_replies):
+        """Drive release.main with the given release-collection page replies in order.
+
+        The gh and time.sleep mocks are kept on self.gh / self.sleep even when
+        main() raises SystemExit, so callers can assert on how far publication got.
+        """
+        env = {"GITHUB_REPOSITORY": "example/builder", "VERSION": VERSION,
+               "IMAGE": "ghcr.io/example/builder", "GITHUB_SHA": "b" * 40}
+        metadata = {"version": VERSION, "automation_commit": "b" * 40,
+                    "upstream_commit": SHA, "digest": "sha256:" + "a" * 64,
+                    "workflow_run": "https://example.com/build"}
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
+            with contextlib.chdir(tmp), patch.dict(os.environ, env):
+                Path("evidence").mkdir()
+                Path("evidence/build-metadata.json").write_text(json.dumps(metadata))
+                Path("evidence/vulnerabilities.json").write_text('{"Results": []}')
+                asset_names = ["build-metadata.json", "vulnerabilities.json"]
+                assets = [{"name": n} for n in asset_names]
+                draft = {"id": 42, "tag_name": "v" + VERSION, "draft": True, "assets": assets}
+                published = {"draft": False, "prerelease": False, "immutable": True,
+                             "assets": assets, "html_url": "https://example.com/release"}
+                # Every collection reply is a list of pages, as `gh --slurp` prints them.
+                replies = ([[]], "", *collection_replies, draft, "", published)
+                with patch.object(release, "gh", side_effect=[json.dumps(r) for r in replies]) as gh, \
+                        patch.object(release.time, "sleep") as sleep:
+                    self.gh, self.sleep = gh, sleep
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        release.main()
+
+    def test_draft_missing_on_first_read_is_polled_before_publishing(self):
+        # GitHub's release collection can lag the create call (observed 2026-12-23);
+        # a single early read must not abort an otherwise complete publication.
+        self.run_publication([[[]], [[]], [[{"id": 42, "tag_name": "v" + VERSION}]]])
+        gh, sleep = self.gh, self.sleep
+        list_calls = [c for c in gh.call_args_list if "--paginate" in c.args]
+        self.assertEqual(len(list_calls), 1 + 3)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertIn("repos/example/builder/releases/42", gh.call_args_list[-3].args)
+
+    def test_draft_never_listed_fails_closed_without_publishing(self):
+        empty_page = [[]]  # one --slurp reply: a single page with no releases
+        with patch.object(release, "FIND_ATTEMPTS", 3), \
+                self.assertRaisesRegex(SystemExit, "exactly one"):
+            self.run_publication([empty_page] * 9)
+        gh, sleep = self.gh, self.sleep
+        # Bounded budget: three reads, two sleeps, and the draft was never published.
+        self.assertEqual(len([c for c in gh.call_args_list if "--paginate" in c.args]), 1 + 3)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertFalse(any("PATCH" in str(c.args) for c in gh.call_args_list))
+
+    def test_duplicate_drafts_fail_closed_immediately(self):
+        duplicate_page = [[{"id": 42, "tag_name": "v" + VERSION},
+                           {"id": 43, "tag_name": "v" + VERSION}]]  # one reply, one page
+        with self.assertRaisesRegex(SystemExit, "exactly one"):
+            self.run_publication([duplicate_page] * 9)
+        gh, sleep = self.gh, self.sleep
+        self.assertEqual(sleep.call_count, 0)
+        self.assertFalse(any("PATCH" in str(c.args) for c in gh.call_args_list))
+
     def test_unlocked_publication_fails_closed(self):
         env = {"GITHUB_REPOSITORY": "example/builder", "VERSION": VERSION,
                "IMAGE": "ghcr.io/example/builder", "GITHUB_SHA": "b" * 40}

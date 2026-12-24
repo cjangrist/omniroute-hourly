@@ -4,10 +4,32 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import time
+
+
+# A freshly created draft can be absent from the release collection for a few
+# seconds (read-after-create), so poll briefly instead of reading once.
+FIND_ATTEMPTS = 12
+FIND_DELAY_SECONDS = 5
 
 
 def gh(*args):
     return subprocess.check_output(['gh', *args], text=True)
+
+
+def find_draft(repo, tag, attempts, delay):
+    """Return the single draft release for tag, or fail closed once the read budget is spent."""
+    for attempt in range(attempts):
+        pages = json.loads(gh('api', '--paginate', '--slurp', f'repos/{repo}/releases'))
+        matches = [r for page in pages for r in page if r['tag_name'] == tag]
+        if len(matches) > 1:
+            raise SystemExit('Expected exactly one newly created draft release')
+        if matches:
+            return matches[0]
+        if attempt < attempts - 1:
+            print(f'Draft {tag} not listed yet; retrying in {delay}s', flush=True)
+            time.sleep(delay)
+    raise SystemExit('Expected exactly one newly created draft release')
 
 
 def main():
@@ -62,11 +84,7 @@ overwritten by this workflow; GHCR tags are not server-enforced immutable. Pin i
        '--title', tag, '--notes-file', 'release-notes.md', '--draft')
     # Drafts may not have a Git tag yet, so the by-tag endpoint returns 404.
     # Discover the authenticated draft in the release collection and read by ID.
-    pages = json.loads(gh('api', '--paginate', '--slurp', f'repos/{repo}/releases'))
-    matches = [r for page in pages for r in page if r['tag_name'] == tag]
-    if len(matches) != 1:
-        raise SystemExit('Expected exactly one newly created draft release')
-    release_id = matches[0]['id']
+    release_id = find_draft(repo, tag, FIND_ATTEMPTS, FIND_DELAY_SECONDS)['id']
     draft = json.loads(gh('api', f'repos/{repo}/releases/{release_id}'))
     expected = {Path(f).name for f in files}
     if not draft['draft'] or {a['name'] for a in draft['assets']} != expected:
